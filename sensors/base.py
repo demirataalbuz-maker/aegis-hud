@@ -98,6 +98,7 @@ class FusedState:
     tracks: List[TrackedTarget]
     projected: List[ProjectedTarget]
     rf_alert: RFAlert
+    mount_mode: str = "stationary"
 
 
 class BaseRadarSensor(ABC):

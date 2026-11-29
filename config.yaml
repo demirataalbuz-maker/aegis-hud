@@ -1,41 +1,44 @@
 # AegisHUD — Tek Göz Duvar Arkası Algılama & Elektronik Tespit Yapılandırması
 
 system:
-  name: "AegisHUD v1.0-MVP"
+  name: "AegisHUD v1.1"
   fps: 30
-  mode: "mock"             # "mock" (simülatör) veya "hardware" (gerçek sensörler)
-  default_view: "debug"    # "debug" (çift panel) veya "hud" (tam siyah tek göz HUD)
+  mode: "mock"                 # "mock" (simülatör), "hardware" (tam donanım) veya "radar_only" (PC + sadece LD2450)
+  mount_mode: "stationary"     # "stationary" (önerilen: sabit tripod/duvar radarı + kask HUD) veya "head_stop_and_scan"
+  default_view: "debug"        # "debug" (çift panel) veya "hud" (tam siyah tek göz HUD)
 
 hud:
   width: 640
   height: 480
-  fov_h_deg: 60.0          # Yatay görüş açısı (derece)
-  fov_v_deg: 45.0          # Dikey görüş açısı (derece)
-  wall_distance_m: 1.2     # Test duvarının kullanıcıya mesafesi (metre)
+  fov_h_deg: 60.0              # Yatay görüş açısı (derece)
+  fov_v_deg: 45.0              # Dikey görüş açısı (derece)
+  wall_distance_m: 1.2         # Test duvarının kullanıcıya mesafesi (metre)
 
 radar:
-  driver: "ld2450"         # "ld2450" veya "mock"
+  driver: "ld2450"             # "ld2450" veya "mock"
   port: "/dev/ttyUSB0"
   baudrate: 256000
   max_range_m: 6.0
   min_range_m: 0.4
 
 imu:
-  driver: "bno085"         # "bno085" veya "mock"
+  driver: "bno085"             # "bno085" (Game Rotation Vector — manyetometresiz) veya "mock"
   i2c_bus: 1
-  max_stable_rate_dps: 12.0   # Bu hızın üstünde kafa hareketli sayılır
-  lock_hold_sec: 0.8          # Kafa bu kadar süre sabit kalınca hedef kilitlenir
+  max_stable_rate_dps: 12.0    # head_stop_and_scan modunda kafa hareket eşiği
+  lock_hold_sec: 0.8           # Kafa sabitlendikten sonra kilitlenme süresi
 
 tracker:
-  gate_distance_m: 0.90       # Ölçüm-iz eşleştirme eşiği (metre)
-  min_hits: 3                 # Hayalet (multipath) elemek için minimum ardışık vuruş
-  max_misses: 10              # Sinyal kısa kesilince izi tutma süresi (kare)
+  gate_distance_m: 0.90        # Ölçüm-iz eşleştirme eşiği (metre)
+  min_hits: 3                  # Tek karelik parazit elemek için minimum vuruş (kalıcı ayna yansımaları hariç)
+  max_misses: 10               # Sinyal kısa kesilince izi tutma süresi (kare)
   process_noise: 0.35
   measurement_noise: 0.18
 
 rf_scanner:
-  driver: "rtlsdr"         # "rtlsdr" veya "mock"
+  driver: "rtlsdr"             # "rtlsdr" veya "mock"
   center_freq_mhz: 433.92
   sample_rate_hz: 2048000
-  anomaly_threshold_db: 10.0  # Taban gürültüsünün üstünde alarm eşiği (dB)
-  nljd_enabled: false         # Kapalı devre (2f0/3f0 harmonik) simülasyon/Ar-Ge modu
+  gain_db: 28.0                # Sabit kazanç (AGC kapalı — taban gürültüsü kaymasını önler)
+  directional_antenna: false   # false: standart çubuk anten (yön vermez), true: harici yönlü anten
+  anomaly_threshold_db: 10.0   # Taban gürültüsünün üstünde alarm eşiği (dB)
+  nljd_enabled: false          # Sadece v2/simülasyon önizlemesi (RTL-SDR NLJD yapmaz)

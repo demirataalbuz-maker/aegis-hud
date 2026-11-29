@@ -7,10 +7,9 @@ HLK-LD2450 ikili (binary) çerçeve formatı (30 bayt, 256000 baud 8N1):
     Hedef 3: 8 bayt
     Bitiş  : 55 CC (2 bayt)
 
-İşaret kodlaması (HLK-LD2450 veri sayfası):
-    Bit 15 == 1 ise pozitif: +(raw & 0x7FFF)
-    Bit 15 == 0 ise negatif: -(raw & 0x7FFF)
-    Tüm baytlar 0 ise hedef yuvası boştur.
+Önemli fiziksel sınırlar:
+- HLK-LD2450 sabit montaj (tripod/duvar) için tasarlanmıştır; nefes/kalp atışı ölçmez,
+  yalnızca X/Y konumu ve hız verir. Tamamen hareketsiz duran kişiyi zamanla kaybedebilir.
 """
 
 from __future__ import annotations
@@ -89,6 +88,7 @@ def parse_ld2450_frame(frame: bytes) -> List[RadarMeasurement]:
                 z_m=0.0,
                 speed_mps=speed_mps,
                 signal_strength=1.0,
+                breathing_bpm=None,
             )
         )
     return measurements
@@ -137,28 +137,35 @@ class LD2450RadarSensor(BaseRadarSensor):
 
 
 class MockRadarSensor(BaseRadarSensor):
-    """Duvar arkasındaki 2 insanı (1 hareketli, 1 sabit nefes alan) ve hayalet yansımaları simüle eder."""
+    """HLK-LD2450 sınırlarına sadık duvar arkası radar simülatörü.
+
+    - Nefes/nabız uydurmaz (breathing_bpm=None); yalnızca X, Y ve hız döndürür.
+    - mount_mode='stationary' (önerilen) iken radar sabit durur ve ölçümler dünya eksenindedir;
+      kafa dönse bile duvar paraziti oluşmaz.
+    - mount_mode='head_stop_and_scan' iken radar kafayla döner ve hareket sırasında gürültü artar.
+    """
 
     def __init__(
         self,
         fov_h_deg: float = 60.0,
         max_range_m: float = 6.0,
         noise_std_m: float = 0.08,
+        mount_mode: str = "stationary",
         seed: Optional[int] = 42,
     ):
         self._rng = random.Random(seed)
-        self._half_fov_rad = math.radians(fov_h_deg * 0.65)
+        self._half_fov_rad = math.radians(fov_h_deg * 0.85)
         self._max_range_m = max_range_m
         self._noise_std_m = noise_std_m
+        self.mount_mode = mount_mode
         self._t = 0.0
         self._pending_ghosts = 0
 
     def inject_ghost(self, count: int = 1) -> None:
-        """Kullanıcının Kalman hayalet eleme testini görmesi için tek karelik multipath paraziti ekle."""
+        """Tek karelik multipath paraziti ekle (not: gerçek kalıcı ayna yansımaları farklıdır)."""
         self._pending_ghosts += max(1, count)
 
     def _world_to_head(self, x_w: float, y_w: float, z_w: float, imu: IMUState) -> Tuple[float, float, float]:
-        # Kafa yaw (+sağa) döndüğünde dünya noktası ters yönde (-yaw) döner
         yaw = math.radians(imu.yaw_deg)
         c, s = math.cos(yaw), math.sin(yaw)
         x_h = c * x_w - s * y_w
@@ -170,51 +177,57 @@ class MockRadarSensor(BaseRadarSensor):
         z_h2 = -sp * y_h + cp * z_w
         return x_h, y_h2, z_h2
 
-    def get_ground_truth_world(self) -> List[Tuple[float, float, float, float, float]]:
-        """Test ve hata ayıklama için duvar arkasındaki gerçek insan konumları (x, y, z, speed, bpm)."""
-        # Hedef 1: Duvarın 2.7m arkasında sağa-sola yürüyen kişi
-        x1 = 0.95 * math.sin(self._t * 0.55)
-        y1 = 2.75 + 0.35 * math.cos(self._t * 0.4)
-        vx1 = 0.95 * 0.55 * math.cos(self._t * 0.55)
-        vy1 = -0.35 * 0.4 * math.sin(self._t * 0.4)
+    def get_ground_truth_world(self) -> List[Tuple[float, float, float, float]]:
+        """Duvar arkasındaki simüle edilen 2 kişi (x, y, z, speed_mps)."""
+        # Hedef 1: Kapı/alçıpan arkasında yürüyen kişi
+        x1 = 0.95 * math.sin(self._t * 0.65)
+        y1 = 2.75 + 0.35 * math.cos(self._t * 0.45)
+        vx1 = 0.95 * 0.65 * math.cos(self._t * 0.65)
+        vy1 = -0.35 * 0.45 * math.sin(self._t * 0.45)
         spd1 = math.hypot(vx1, vy1)
 
-        # Hedef 2: Duvarın 3.8m arkasında sabit duran / enkaz altında nefes alan canlı
-        x2 = -1.15 + 0.03 * math.sin(self._t * 0.3)
-        y2 = 3.85 + 0.008 * math.sin(2.0 * math.pi * (16.0 / 60.0) * self._t)  # 16 nefes/dk mikro hareket
+        # Hedef 2: Hafif kıpırdayan / yavaş yürüyen ikinci kişi (LD2450 hareketsizi kaybedebilir)
+        x2 = -1.05 + 0.22 * math.sin(self._t * 0.5)
+        y2 = 3.75 + 0.12 * math.cos(self._t * 0.35)
+        vx2 = 0.22 * 0.5 * math.cos(self._t * 0.5)
+        vy2 = -0.12 * 0.35 * math.sin(self._t * 0.35)
+        spd2 = math.hypot(vx2, vy2)
         return [
-            (x1, y1, 0.05, spd1, 18.0),
-            (x2, y2, -0.10, 0.02, 16.0),
+            (x1, y1, 0.05, spd1),
+            (x2, y2, -0.05, spd2),
         ]
 
     def read_measurements(self, dt: float, imu: IMUState) -> List[RadarMeasurement]:
         self._t += max(0.001, dt)
         measurements: List[RadarMeasurement] = []
 
-        for x_w, y_w, z_w, speed, bpm in self.get_ground_truth_world():
-            x_h, y_h, z_h = self._world_to_head(x_w, y_w, z_w, imu)
-            if y_h <= 0.4 or y_h > self._max_range_m:
+        for x_w, y_w, z_w, speed in self.get_ground_truth_world():
+            if self.mount_mode == "stationary":
+                x_m, y_m, z_m = x_w, y_w, z_w
+                sigma = self._noise_std_m
+            else:
+                x_m, y_m, z_m = self._world_to_head(x_w, y_w, z_w, imu)
+                motion_penalty = 1.0 + min(3.0, abs(imu.yaw_rate_dps) / 18.0)
+                sigma = self._noise_std_m * motion_penalty
+
+            if y_m <= 0.4 or y_m > self._max_range_m:
                 continue
-            angle = math.atan2(x_h, y_h)
+            angle = math.atan2(x_m, y_m)
             if abs(angle) > self._half_fov_rad:
                 continue
 
-            # Kafa hızlı dönüyorsa radar gürültüsü geçici olarak artar
-            motion_penalty = 1.0 + min(2.5, abs(imu.yaw_rate_dps) / 25.0)
-            sigma = self._noise_std_m * motion_penalty
             measurements.append(
                 RadarMeasurement(
-                    x_m=x_h + self._rng.gauss(0.0, sigma),
-                    y_m=max(0.4, y_h + self._rng.gauss(0.0, sigma)),
-                    z_m=z_h + self._rng.gauss(0.0, 0.03),
+                    x_m=x_m + self._rng.gauss(0.0, sigma),
+                    y_m=max(0.4, y_m + self._rng.gauss(0.0, sigma)),
+                    z_m=z_m + self._rng.gauss(0.0, 0.02),
                     speed_mps=speed,
-                    signal_strength=max(0.35, 1.0 - y_h / (self._max_range_m + 1.5)),
-                    breathing_bpm=bpm,
+                    signal_strength=max(0.35, 1.0 - y_m / (self._max_range_m + 1.5)),
+                    breathing_bpm=None,
                     is_ghost=False,
                 )
             )
 
-        # Arada bir (veya kullanıcı 'G' tuşuna bastığında) 1 karelik multipath hayalet yansıma üret
         if self._pending_ghosts > 0 or self._rng.random() < 0.04:
             if self._pending_ghosts > 0:
                 self._pending_ghosts -= 1
@@ -227,6 +240,7 @@ class MockRadarSensor(BaseRadarSensor):
                     z_m=0.0,
                     speed_mps=0.0,
                     signal_strength=0.4,
+                    breathing_bpm=None,
                     is_ghost=True,
                 )
             )

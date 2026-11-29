@@ -43,6 +43,7 @@ def serialize_state(state: FusedState, config: Dict[str, Any]) -> Dict[str, Any]
         },
         "lock_state": state.lock_state,
         "lock_progress": round(state.lock_progress, 3),
+        "mount_mode": state.mount_mode,
         "raw_world_points": [
             {"x": round(x, 3), "y": round(y, 3), "ghost": bool(g)}
             for x, y, g in state.raw_world_points
@@ -413,29 +414,30 @@ function drawHUD(st) {{
   ctx.textAlign = 'left';
   ctx.fillStyle = '#00E676';
   ctx.font = 'bold 11px monospace';
+  const mountTag = st.mount_mode === 'stationary' ? 'SABİT RADAR' : 'DUR-TARA';
   ctx.fillText(`AEGIS-HUD [${{viewMode.toUpperCase()}}]`, 14, 22);
   ctx.fillStyle = retCol;
   ctx.font = '10px monospace';
-  ctx.fillText(`KİLİT: ${{st.lock_state}} | CANLI: ${{st.projected.length}}`, 14, 38);
+  ctx.fillText(`${{mountTag}} | HEDEF: ${{st.projected.length}}`, 14, 38);
 
-  // Sol alt Anti-Jam durumu
+  // Sol alt Kablolu Bağlantı / 2.4 GHz Parazit durumu (abartısız dürüst etiket)
   const rf = st.rf_alert;
   if (rf.jammer) {{
     ctx.fillStyle = '#2A1200';
     ctx.strokeStyle = '#FF6D00';
     ctx.lineWidth = 1;
-    ctx.fillRect(12, h - 54, 316, 42);
-    ctx.strokeRect(12, h - 54, 316, 42);
+    ctx.fillRect(12, h - 54, 326, 42);
+    ctx.strokeRect(12, h - 54, 326, 42);
     ctx.fillStyle = '#FF9100';
     ctx.font = 'bold 10px monospace';
-    ctx.fillText('2.4 GHz JAMMER ALGILANDI!', 20, h - 37);
+    ctx.fillText('2.4 GHz BANDINDA PARAZİT ALGILANDI!', 20, h - 37);
     ctx.fillStyle = '#00E676';
     ctx.font = '9px monospace';
-    ctx.fillText('24/60GHz RADAR + KABLOLU HUD: KORUMALI', 20, h - 21);
+    ctx.fillText('KABLOLU HUD + 24GHz RADAR ETKİLENMEDİ', 20, h - 21);
   }} else {{
     ctx.fillStyle = '#00C853';
     ctx.font = '10px monospace';
-    ctx.fillText('LINK: KABLOLU HUD | ANTI-JAM: AKTİF', 14, h - 20);
+    ctx.fillText('WI-FI/BT YOK | KABLOLU HUD BAĞLANTISI', 14, h - 20);
   }}
 
   // Sağ alt RF / Elektronik paneli
@@ -448,7 +450,7 @@ function drawHUD(st) {{
 
   ctx.fillStyle = rf.detected ? '#FFD600' : '#78909C';
   ctx.font = 'bold 9px monospace';
-  ctx.fillText(`RF/ELEKTRONİK: ${{rf.source_type}}`, bx + 8, by + 16);
+  ctx.fillText(`RF: ${{rf.source_type}}`, bx + 8, by + 16);
 
   let detail = `${{rf.freq_mhz.toFixed(1)}} MHz | +${{rf.delta_db.toFixed(1)}} dB`;
   if (rf.h2_db !== null && rf.h3_db !== null) {{
@@ -458,13 +460,17 @@ function drawHUD(st) {{
   ctx.font = '9px monospace';
   ctx.fillText(detail, bx + 8, by + 33);
 
-  if (rf.detected && rf.bearing_deg !== null) {{
-    const rel = rf.bearing_deg - yaw;
-    const hint = Math.abs(rel) < 6 ? 'TAM KARŞIDA' : (rel > 0 ? 'SAĞA DÖN >>' : '<< SOLA DÖN');
+  if (rf.detected) {{
     ctx.textAlign = 'right';
     ctx.fillStyle = '#FFD600';
     ctx.font = 'bold 9px monospace';
-    ctx.fillText(hint, bx + bw - 8, by + 33);
+    if (rf.bearing_deg !== null) {{
+      const rel = rf.bearing_deg - yaw;
+      const hint = Math.abs(rel) < 6 ? 'TAM KARŞIDA' : (rel > 0 ? 'SAĞA DÖN >>' : '<< SOLA DÖN');
+      ctx.fillText(hint, bx + bw - 8, by + 33);
+    }} else {{
+      ctx.fillText('YÖNSÜZ ANTEN', bx + bw - 8, by + 33);
+    }}
     ctx.textAlign = 'left';
   }}
 

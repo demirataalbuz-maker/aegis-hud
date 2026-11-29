@@ -146,11 +146,11 @@ class _KalmanTrack:
         vx, vy = self.state[2][0], self.state[3][0]
         speed = math.hypot(vx, vy)
         if speed >= 0.16:
-            label = "HAREKETLI"
+            label = f"HAREKETLI ({speed:.1f} m/s)"
         elif self.breathing_bpm is not None:
             label = f"NEFES {int(round(self.breathing_bpm))}/dk"
         else:
-            label = "SABIT CANLI"
+            label = "YAVAS / SABIT"
 
         return TrackedTarget(
             track_id=self.track_id,

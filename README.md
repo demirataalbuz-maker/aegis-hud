@@ -1,73 +1,78 @@
-# AegisHUD — Duvar Arkası Canlı & Elektronik Algılama (Tek Göz HUD)
+# AegisHUD — Duvar Arkası Algılama & Tek Göz HUD Prototipi
 
-**AegisHUD**, arama-kurtarma (enkaz/duman) ve taktik saha senaryoları için tasarlanmış, **Wi-Fi kullanmayan**, **kablolu anti-jam mimariye** sahip, **tek göz şeffaf HUD (vizör)** tabanlı hibrit algılama projesidir.
+**AegisHUD**, sabit konumlandırılmış **24 GHz mmWave radar (`HLK-LD2450`)**, pasif **RF verici tarayıcısı (`RTL-SDR`)** ve **kablolu tek göz HUD** ekranını bir araya getiren açık kaynaklı mühendislik prototipidir.
 
-Tek bir sistemde iki algılama katmanını birleştirir:
-1. **Engel / Duvar Arkası Canlı İnsan Takibi** *(24 GHz mmWave FMCW radar — v2'de 1–3 GHz kalın duvar/enkaz SDR mikro-Doppler)*
-2. **Gizli / Aktif Elektronik Cihaz Tespiti** *(Pasif RF spektrum taraması `RTL-SDR` — v2'de kapalı devreler için `NLJD 2f0/3f0` harmonik analizi)*
-
-> **Sıfır Kurulumla Hemen Dene:** Hiçbir harici Python paketi kurmadan canlı **Web HUD + PC Kamera AR + Kuşbakışı Radar + RF Spektrum Simülatörünü** saniyeler içinde kendi bilgisayarında çalıştırabilirsin.
+Proje **Wi-Fi / Bluetooth kullanmaz** (sensör–işlemci–ekran arası tamamen kabloludur) ve hem **sıfır kurulumlu Web HUD + PC Kamera simülatörü**, hem de gerçek `HLK-LD2450` verisini **kaydetme / tekrar oynatma (`--record` / `--replay`)** altyapısı içerir.
 
 ---
 
-## Sistem Mimarisi
+## Kritik Mimari Karar: Radar Neden Kaskta Değil, Sabit Durmalı?
 
-Sensörler, işlem birimi ve tek göz HUD arasındaki tüm bağlantılar **kabloludur**; Wi-Fi veya Bluetooth kullanılmaz.
+`HLK-LD2450` sabit montaj (arka plan çıkarımı) için üretilmiş bir radardır. Kafaya takılıp yüründüğünde duvar dahil her yüzey radara "hareketli hedef" gibi görünür; IMU yalnızca dönüşü (yaw/pitch) ölçer, ötelemeyi (adım/kayma) düzeltemez.
+
+Bu nedenle AegisHUD'da varsayılan ve önerilen mimari **`mount_mode: stationary`** modudur:
+* **Radar (`HLK-LD2450`):** Duvar önüne / tripoda **sabit** yerleştirilir ve işlem birimine **kabloyla** bağlanır.
+* **Kask / Gözlük (`BNO085` Game Rotation Vector + Tek Göz HUD):** Kafa yönünü okuyarak sabit radarın bulduğu dünya koordinatlarını gözündeki HUD'a doğru açıyla izdüşürür.
+* *(Alternatif `head_stop_and_scan` modu kodda mevcuttur; yalnızca tam hareketsiz durup tarama deneyleri içindir.)*
 
 ```mermaid
 flowchart LR
-    subgraph SENSORS["Sensör Katmanı (Wi-Fi Yok)"]
-        R1["Duvar Arkası Radar (HLK-LD2450 24GHz / v2: 1-3GHz SDR)"]
-        R2["Elektronik Sensörü (RTL-SDR Pasif RF / v2: NLJD 2f0-3f0)"]
-        IMU["9-Eksen IMU (BNO085 / BNO055 — Kafa Yönelimi)"]
+    subgraph FIXED["Sabit Sensör Ünitesi (Tripod / Duvar Önü)"]
+        R1["HLK-LD2450 (24 GHz Radar — Sabit Dünya Çerçevesi)"]
+        R2["RTL-SDR Blog V3 (Pasif RF, Sabit Kazanç, Yönsüz)"]
     end
 
-    subgraph CORE["İşleme Birimi (PC / Raspberry Pi 5 — Python)"]
-        TRK["2B Kalman Takibi & Multipath Hayalet Eleme"]
-        FUS["Sensör Füzyonu & IMU Hedef Kilidi"]
-        HUD["HUD Çizici (Tam Siyah Şeffaf Arka Plan)"]
+    subgraph CORE["İşleme Birimi (PC / Raspberry Pi 5 — Kablolu)"]
+        TRK["2B Kalman Takibi + Kayıt/Oynatma (JSONL)"]
+        FUS["Sensör Füzyonu (Radar + RF + IMU)"]
+        HUD["HUD Çizici (Tam Siyah Arka Plan)"]
     end
 
-    subgraph DISPLAY["Tek Göz HUD (Kablolu Anti-Jam)"]
-        OPT["2.8 inç HDMI IPS / Micro OLED + 45° Yarı Saydam Prizma"]
+    subgraph HEAD["Tek Göz HUD (Kablolu)"]
+        IMU["BNO085 IMU (Game Rotation Vector — Manyetometresiz)"]
+        OPT["OLED / Micro OLED + Kolimasyon Lensi + 45° Beam Splitter"]
     end
 
     R1 --> TRK
-    IMU --> TRK
-    IMU --> FUS
-    R2 --> FUS
     TRK --> FUS
+    R2 --> FUS
+    IMU --> FUS
     FUS --> HUD
     HUD --> OPT
 ```
 
 ---
 
-## Fiziksel Gerçekçilik & Aşamalı Kapsam (v1 vs. v2)
+## Fiziksel Sınırlar ve Dürüst Kapsam
 
-Bu proje bilim kurgu ("X-ray görüşü") değil, gerçek RF fiziğine göre iki aşamalı planlanmıştır:
+### 1. v1 Gerçekçi Yetenekler ve Bilinen Kısıtlar
 
-| Yetenek | **v1 (MVP — Çalışan Prototip)** | **v2 (İleri Ar-Ge — Kalın Duvar & Kapalı Devre)** |
+| Bileşen | Gerçekte Yapabildiği | Bilinen Fiziksel / Donanımsal Sınır |
 | :--- | :--- | :--- |
-| **İnsan Algılama** | `HLK-LD2450` (24 GHz) — Karanlık, duman, plastik, ahşap kapı ve tek kat alçıpan arkasında **1–3 kişi X-Y konum + hız** | `PlutoSDR` + 2× Vivaldi anten (1–3 GHz) — Kalın tuğla/beton ve enkazda **mesafe + 0.1–0.5 Hz mikro-Doppler nefes/kalp atışı** |
-| **Elektronik Tespiti** | `RTL-SDR Blog V3` (pasif) — Taban gürültüsü üstünde **+10 dB** aktif RF/elektronik sızıntı alarmı | **NLJD** — Kapalı/pilsiz devrelerde yarı iletken **2. harmonik ($2f_0$)** vs. paslı metal **3. harmonik ($3f_0$)** ayrımı |
-| **Jammer Dayanımı** | 24 GHz radar + pasif SDR + kablolu HUD *(standart 2.4/5.8 GHz jammer'lardan etkilenmez)* | Geniş bant UWB/FMCW + tamamen kablolu sensör-ekran hattı |
-| **Görüntüleme** | PC + Webcam AR veya Raspberry Pi 5 + `2.8"` HDMI IPS / Micro OLED + beam splitter | Yüksek parlaklıklı monoküler optik waveguide / AR gözlük |
+| **`HLK-LD2450` (24 GHz)** | Sabit durduğunda karanlık, duman, plastik, ahşap kapı ve tek kat alçıpan arkasında **hareketli 1–3 insanın X/Y konum ve hızı** | **Nefes/nabız ölçmez.** Tamamen kıpırdamadan duran kişiyi zamanla kaybedebilir. Kalın beton, betonarme ve çelik kapıyı **delmez**. |
+| **`RTL-SDR V3` (Pasif RF)** | Sabit kazanç + FFT tepe (`max`) taramasıyla ~24 MHz–1.7 GHz bandında **yakında aktif verici var** uyarısı | Standart çubuk anten **yön vermez** (`YÖNSÜZ`). 2.4 GHz Wi-Fi/Bluetooth'u **görmez**. 433 MHz'te araç/kapı kumandalarından yanlış alarm gelebilir. Kapalı/pilsiz devreleri algılamaz. |
+| **Kalman Filtresi (`min_hits=3`)** | Sensör gürültüsünü yumuşatır ve tek karelik rastgele parazitleri eler | Gerçek dünyada hedefle birlikte hareket eden **kalıcı ayna (multipath) yansımalarını** tek başına eleyemez. |
+| **Tek Göz HUD Optiği** | Siyah (`#000000`) pikseller yarı saydam aynada şeffaf görünür | Göz 3–5 cm mesafeye odaklanamadığı için araya **kolimasyon / büyüteç lensi şarttır**. IPS ekran arka ışığı siyahta hafif gri parlama yapar; net şeffaflık için **OLED / Micro OLED** tercih edilmelidir. |
+| **Kablolu Bağlantı (Wi-Fi Yok)** | Wi-Fi/Bluetooth kullanmadığı için 2.4/5.8 GHz kablosuz bağlantı kopması yaşamaz | Bu bir "elektronik harp anti-jam koruması" değildir; 24 GHz radar yayını aktif olduğu için tespit edilebilir ve 24 GHz'e özel bir karıştırıcıya karşı ek koruması yoktur. |
 
-### v1 (`HLK-LD2450` — 24 GHz) Gerçek Engel Performansı
+### 2. v1 (`HLK-LD2450` — 24 GHz) Engel Performansı *(Ölçülmemiş Teorik Tahmin)*
 
-| Engel Tipi | Tahmini Verim | Gerçek Menzil | Açıklama |
-| :--- | :---: | :---: | :--- |
-| Karanlık / Duman / Plastik / Cam / Perde | **%85 – 95** | 5 – 6 m | Engel yokmuş gibi canlı X-Y takip |
-| Ahşap oda kapısı / Sunta / Tek kat alçıpan | **%65 – 80** | 3 – 4.5 m | Yürüyen/hareketli insanı net takip eder |
-| Metal profilli kalın alçıpan / İnce tuğla | **%20 – 40** | 1 – 2 m | Sinyal zayıflar, yansımalar artar |
-| Kalın beton duvar / Deprem enkazı / Çelik kapı | **%0** | 0 m | 24 GHz kalın betonu delmez *(v2 1–3 GHz SDR gerektirir)* |
+> Aşağıdaki değerler literatür ve 24 GHz RF zayıflamasına dayanan **ön tahminlerdir**, henüz saha ölçümü değildir. Gerçek donanım geldiğinde `--record` ile veri kaydedip aşağıdaki **Saha Ölçüm Günlüğü** doldurulacaktır.
+
+| Engel Tipi | Teorik Beklenti *(Tahmin)* | Beklenen Menzil *(Tahmin)* | Gerçek Ölçüm Sonucu |
+| :--- | :---: | :---: | :---: |
+| Karanlık / Duman / Plastik / Cam | %85 – 95 | 5 – 6 m | *Henüz ölçülmedi* |
+| Ahşap oda kapısı / Tek kat alçıpan | %65 – 80 | 3 – 4.5 m | *Henüz ölçülmedi* |
+| Metal profilli alçıpan / İnce tuğla | %20 – 40 | 1 – 2 m | *Henüz ölçülmedi* |
+| Kalın beton duvar / Deprem enkazı / Çelik kapı | **%0** | **0 m** | *24 GHz fiziksel olarak geçmez* |
+
+### 3. v2 (İleri Ar-Ge) Neden Hobi Bütçesi ve Yasal Açıdan Ayrı Bir Aşamadır?
+* **Kalın Beton / Enkaz Radarı:** 1–3 GHz aralığında **GPS (1575 MHz)** ve **GSM/LTE** bantları yer alır. Bu aralıkta lisanssız aktif RF yayını yapmak **yasaktır**; bu tür taramalar yalnızca yasal izinli laboratuvar/ekranlı ortam veya yasal ISM/UWB regülasyon maskeleri içinde yapılabilir. Ayrıca `PlutoSDR`'nin anlık bant genişliği sınırlı (~20–56 MHz) olduğundan geniş taramalar yavaştır ve 2 antenle yön değil yalnızca mesafe/mikro-Doppler alınır.
+* **Kapalı Elektronik Devre (NLJD):** Gerçek NLJD için birkaç mW'lık SDR değil, watt seviyesine yakın çok temiz (harmonik sızıntısız) verici ve keskin RF filtreler gerekir; menzili ~0.5–1.5 m civarıdır ve kasktan uzaktan değil, elde gezdirilen yakın alan probu olarak kullanılır.
 
 ---
 
 ## Hemen Çalıştır (Sıfır Kurulum!)
-
-Python 3 dışında **hiçbir ek paket gerekmez**. Projeyi klonlayıp tek komutla canlı simülatörü açabilirsin:
 
 ```bash
 git clone https://github.com/demirataalbuz-maker/aegis-hud.git
@@ -76,78 +81,35 @@ cd aegis-hud
 # 1. Canlı Web HUD + PC Kamera AR + Kuşbakışı Radar + RF Spektrum Simülatörü
 python3 main.py
 
-# 2. Doğrudan tam siyah (yarı saydam prizma / AR gözlük uyumlu) Tek Göz HUD modu
+# 2. Tam siyah (prizma / kolimasyon lensi uyumlu) Tek Göz HUD modu
 python3 main.py --view hud
 
-# 3. Pencere açmadan 90 karelik uçtan uca doğrulama
-python3 main.py --headless-test
+# 3. Gerçek HLK-LD2450 ile PC'de sabit duvar testi + veriyi diske kaydetme
+python3 main.py --mode radar_only --serial-port /dev/cu.usbserial-0001 --record logs/kapi_testi.jsonl
 
-# 4. Birim & entegrasyon testlerini çalıştır (8 test)
+# 4. Kaydedilmiş gerçek kapı/duvar verisini simülatör yerine tekrar oynatma (Replay)
+python3 main.py --replay logs/kapi_testi.jsonl
+
+# 5. Birim & entegrasyon testleri (12 test — simülatör ve protokol doğrulaması)
 python3 -m unittest discover -s tests -v
 ```
 
 ### Canlı Arayüz Kontrolleri
-
-| Tuş / Buton | İşlev |
-| :--- | :--- |
-| `V` | **PC Kamerası Aç/Kapat** — Canlı kameranın üstüne şeffaf HUD bindirir |
-| `A` / `D` (`←` / `→`) | Kafayı sola / sağa çevir *(IMU kilit geçişi ve dünya-çerçevesi takibi)* |
-| `W` / `S` (`↑` / `↓`) | Kafayı yukarı / aşağı eğ |
-| `R` | Kafa yönünü ortaya (`0°`) sıfırla |
-| `M` | **Çift Panel Debug** ↔ **Tam Siyah Tek Göz HUD** arasında geçiş |
-| `E` | Duvar arkasındaki aktif gizli elektronik cihazı aç / kapat |
-| `N` | **NLJD** kapalı devre modunu döngüle (*Yarı İletken `2f0`* → *Paslı Metal `3f0`* → *Kapalı*) |
-| `J` | **2.4 GHz Jammer** simülasyonunu aç / kapat *(24 GHz radar ve kablolu HUD etkilenmez)* |
-| `G` | Tek karelik multipath hayalet yansıma ekle *(Kalman filtresinin elemesini izle)* |
-| `C` | RF taban gürültüsünü yeniden kalibre et |
+* `[V]` PC Kamerası Aç/Kapat *(canlı kameranın üstüne şeffaf HUD bindirme)*
+* `[A]` / `[D]` ve `[W]` / `[S]` Kafa yönünü çevir / eğ (`[R]` ortala)
+* `[M]` Çift Panel Debug ↔ Tam Siyah Tek Göz HUD
+* `[E]` Aktif RF vericisini aç/kapat | `[N]` v2 NLJD (`2f0`/`3f0`) simülasyonu | `[J]` 2.4 GHz parazit testi
+* `[G]` Tek karelik parazit ekle | `[C]` RF taban gürültüsünü kalibre et
 
 ---
 
-## Proje Klasör Yapısı
-
-```text
-aegis_hud/
-├── config.yaml                 # Görüş açısı (FOV), radar/IMU/RF eşik değerleri
-├── main.py                     # Ana başlatıcı (mock/hardware, web/tk/webcam, headless-test)
-├── requirements.txt            # İsteğe bağlı gerçek donanım bağımlılıkları
-├── sensors/
-│   ├── base.py                 # Ortak veri yapıları (RadarMeasurement, RFAlert, IMUState...)
-│   ├── radar_ld2450.py         # Gerçek HLK-LD2450 30-bayt ikili UART çözücü + simülatör
-│   ├── rf_rtlsdr.py            # Gerçek RTL-SDR FFT taban kalibrasyonu + NLJD/Jammer simülatörü
-│   └── imu_bno085.py           # Gerçek BNO085 I2C sürücüsü + klavye IMU simülatörü
-├── core/
-│   ├── calibration.py          # Kafa <-> Dünya dönüşümü ve pinhole HUD izdüşümü
-│   ├── tracker.py              # Sıfır bağımlılıklı 2B Kalman filtresi + hayalet eleme
-│   ├── fusion.py               # IMU sabitleme kilidi + radar & RF füzyonu
-│   └── config_loader.py        # Standart kütüphane / PyYAML config okuyucu
-├── ui/
-│   ├── web_hud.py              # Yerleşik HTML5 Canvas HUD + PC Kamera AR sunucusu
-│   ├── hud_renderer.py         # Tkinter masaüstü / Pi HUD arayüzü
-│   └── desktop_debug.py        # OpenCV webcam AR bindirme aracı
-└── tests/
-    └── test_pipeline.py        # 8 adet birim & uçtan uca doğrulama testi
-```
-
----
-
-## Gerçek Donanım Kurulumu (v1)
-
-### İlk Aşama (Sadece PC ile Test)
-* **HLK-LD2450** (24 GHz 3 hedef radar) + **CP2102 USB-TTL** + 4 pin bağlantı kablosu
-* Bağlantı (lehimsiz): `5V → 5V`, `GND → GND`, `TX → RX`, `RX → TX`
-* *(2. adım)* **RTL-SDR Blog V3** (anten kitli) — doğrudan PC USB portuna takılır.
-
-### Tam Kask Prototipi (Taşınabilir)
-* **Raspberry Pi 5** (4/8 GB) + Aktif Soğutucu + microSD + 27W PD Powerbank
-* **BNO085 / BNO055** 9-eksen IMU (I2C: `SDA`, `SCL`, `3.3V`, `GND`)
-* **2.8" HDMI IPS Ekran (480×640)** veya **0.39"–0.5" Micro OLED HDMI Vizör** + 45° yarı saydam yansıtıcı (beam splitter)
-
-```bash
-pip install -r requirements.txt
-python3 main.py --mode hardware --view hud
-```
+## İlk Fiziksel Doğrulama Planı (Önerilen Başlangıç)
+1. Yalnızca **`HLK-LD2450`** + **`CP2102` USB-TTL** + 4 pin kablo ile başla (`5V→5V`, `GND→GND`, `TX→RX`, `RX→TX`).
+2. Radarı ahşap kapı veya alçıpan önünde **tripod/masaya sabitle**.
+3. `python3 main.py --mode radar_only --record logs/kapi_testi.jsonl` ile 1–4 metre arası gerçek yürüyüş ve sabit durma verisi kaydet.
+4. Kaydı `--replay` ile oynatıp gerçek konum hatasını ve hayalet yansıma oranını ölçerek yukarıdaki tabloyu gerçek verilerle güncelle.
 
 ---
 
 ## Yasal & Güvenlik Notu
-Tüm donanım testleri yalnızca **lisanssız ISM bantlarında** yasal çıkış gücü sınırları içinde ve/veya **tamamen pasif alım** (`RTL-SDR`) modunda yapılmalıdır. Lisanslı frekanslarda veya yüksek güçle izinsiz RF yayını yapmak BTK mevzuatına aykırıdır.
+Tüm donanım testleri yalnızca **lisanssız ISM bantlarında** yasal güç sınırları içinde (ör. sertifikalı 24 GHz modüller) veya **tamamen pasif alım** (`RTL-SDR`) modunda yapılmalıdır. Lisanslı frekanslarda (GPS/GSM/LTE vb.) izinsiz RF yayını yapmak yasaktır.

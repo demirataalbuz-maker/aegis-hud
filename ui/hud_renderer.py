@@ -329,15 +329,15 @@ class AegisHUDApp:
             font=("Menlo", 9),
         )
 
-        # 5) Sol Alt: Anti-Jam & Kablolu HUD Durumu
+        # 5) Sol Alt: Kablolu Bağlantı / 2.4 GHz Parazit Durumu
         rf = state.rf_alert
         if rf.jammer_detected:
-            c.create_rectangle(12, h - 54, 316, h - 12, fill="#2A1200", outline="#FF6D00", width=1)
+            c.create_rectangle(12, h - 54, 326, h - 12, fill="#2A1200", outline="#FF6D00", width=1)
             c.create_text(
                 20,
                 h - 40,
                 anchor="w",
-                text="2.4 GHz JAMMER ALGILANDI!",
+                text="2.4 GHz BANDINDA PARAZIT ALGILANDI!",
                 fill="#FF9100",
                 font=("Menlo", 9, "bold"),
             )
@@ -345,7 +345,7 @@ class AegisHUDApp:
                 20,
                 h - 23,
                 anchor="w",
-                text="24/60GHz RADAR + KABLOLU HUD: KORUMALI",
+                text="KABLOLU HUD + 24GHz RADAR ETKILENMEDI",
                 fill="#00E676",
                 font=("Menlo", 8),
             )
@@ -354,7 +354,7 @@ class AegisHUDApp:
                 14,
                 h - 24,
                 anchor="w",
-                text="LINK: KABLOLU HUD | ANTI-JAM: AKTIF",
+                text="WI-FI/BT YOK | KABLOLU HUD BAGLANTISI",
                 fill="#00C853",
                 font=("Menlo", 9),
             )
