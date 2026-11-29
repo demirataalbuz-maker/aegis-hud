@@ -1,0 +1,10 @@
+# Simülatör + Tkinter Tek Göz HUD için HİÇBİR ek paket gerekmez (Python 3 standart kütüphanesi yeterlidir).
+# Gerçek donanım (HLK-LD2450, RTL-SDR, BNO085) ve webcam overlay (OpenCV) için isteğe bağlı paketler:
+
+numpy>=1.26.0
+PyYAML>=6.0
+pyserial>=3.5
+opencv-python>=4.9.0
+pyrtlsdr>=0.3.0
+# Raspberry Pi BNO085 (I2C) için:
+# adafruit-circuitpython-bno08x>=1.2.5
