@@ -1,1 +1,1 @@
-"""Kalibrasyon, Kalman takibi, yapılandırma ve sensör füzyonu modülleri."""
+"""Çoklu sensör karar füzyonu ve yapılandırma modülleri."""

@@ -1,44 +1,41 @@
-# AegisHUD — Tek Göz Duvar Arkası Algılama & Elektronik Tespit Yapılandırması
+# AegisSAR — Enkaz Altı Canlı Tespit & Kurtarma Sistemi Yapılandırması
 
 system:
-  name: "AegisHUD v1.1"
-  fps: 30
-  mode: "mock"                 # "mock" (simülatör), "hardware" (tam donanım) veya "radar_only" (PC + sadece LD2450)
-  mount_mode: "stationary"     # "stationary" (önerilen: sabit tripod/duvar radarı + kask HUD) veya "head_stop_and_scan"
-  default_view: "debug"        # "debug" (çift panel) veya "hud" (tam siyah tek göz HUD)
+  name: "AegisSAR v1.0"
+  mode: "sim"                    # "sim" (canlı saha simülatörü) | "wav_replay" | "hardware"
+  ui_fps: 15
+  sample_rate_hz: 2000           # 4+1 kanal eşzamanlı örnekleme hızı (Hz)
+  block_size: 200                # Blok başına örnek (100 ms)
 
-hud:
-  width: 640
-  height: 480
-  fov_h_deg: 60.0              # Yatay görüş açısı (derece)
-  fov_v_deg: 45.0              # Dikey görüş açısı (derece)
-  wall_distance_m: 1.2         # Test duvarının kullanıcıya mesafesi (metre)
+seismic:
+  # Enkazın 4 köşesine yerleştirilen jeofonların (x, y) metre koordinatları
+  s1_x_m: 0.0
+  s1_y_m: 0.0
+  s2_x_m: 4.0
+  s2_y_m: 0.0
+  s3_x_m: 4.0
+  s3_y_m: 4.0
+  s4_x_m: 0.0
+  s4_y_m: 4.0
+  bandpass_low_hz: 30.0          # Sismik vurma/tıkırtı alt kesim frekansı
+  bandpass_high_hz: 380.0        # Üst kesim frekansı (< sample_rate_hz / 2)
+  nlms_taps: 16                  # Hava referans mikrofonu adaptif filtre uzunluğu
+  nlms_mu: 0.22                  # NLMS adım boyu (0 < mu < 2)
+  sta_lta_trigger: 3.4           # Kısa/Uzun dönem enerji oranı darbe eşiği
+  rhythm_min_knocks: 3           # İnsan vuruşu onayı için minimum ardışık darbe
+  rhythm_min_interval_s: 0.22    # İki insan vuruşu arası en kısa aralık (sn)
+  rhythm_max_interval_s: 1.80    # İki insan vuruşu arası en uzun aralık (sn)
+  rhythm_max_cv: 0.38            # Vuruş aralıkları tutarlılık sınırı (varyasyon katsayısı)
 
-radar:
-  driver: "ld2450"             # "ld2450" veya "mock"
-  port: "/dev/ttyUSB0"
-  baudrate: 256000
-  max_range_m: 6.0
-  min_range_m: 0.4
+void_probe:
+  co2_ambient_ppm: 420.0         # Dış hava taban CO2 (kalibrasyonla güncellenir)
+  co2_delta_alert_ppm: 250.0     # Taban üstü anlamlı CO2 artışı eşiği
+  thermal_human_min_c: 30.0      # Giysili/tozlu insan yüzey alt sıcaklık eşiği
+  thermal_human_max_c: 39.5      # İnsan üst sıcaklık sınırı (>42°C yangın/motor adayı)
+  thermal_fire_min_c: 43.0       # Aşırı sıcak kaynak (yangın/sıcak boru) uyarı eşiği
+  thermal_min_pixels: 4          # 32x24 matriste minimum bağlı sıcak piksel kümesi
 
-imu:
-  driver: "bno085"             # "bno085" (Game Rotation Vector — manyetometresiz) veya "mock"
-  i2c_bus: 1
-  max_stable_rate_dps: 12.0    # head_stop_and_scan modunda kafa hareket eşiği
-  lock_hold_sec: 0.8           # Kafa sabitlendikten sonra kilitlenme süresi
-
-tracker:
-  gate_distance_m: 0.90        # Ölçüm-iz eşleştirme eşiği (metre)
-  min_hits: 3                  # Tek karelik parazit elemek için minimum vuruş (kalıcı ayna yansımaları hariç)
-  max_misses: 10               # Sinyal kısa kesilince izi tutma süresi (kare)
-  process_noise: 0.35
-  measurement_noise: 0.18
-
-rf_scanner:
-  driver: "rtlsdr"             # "rtlsdr" veya "mock"
-  center_freq_mhz: 433.92
-  sample_rate_hz: 2048000
-  gain_db: 28.0                # Sabit kazanç (AGC kapalı — taban gürültüsü kaymasını önler)
-  directional_antenna: false   # false: standart çubuk anten (yön vermez), true: harici yönlü anten
-  anomaly_threshold_db: 10.0   # Taban gürültüsünün üstünde alarm eşiği (dB)
-  nljd_enabled: false          # Sadece v2/simülasyon önizlemesi (RTL-SDR NLJD yapmaz)
+passive_rf:
+  rssi_threshold_dbm: -55.0      # Çok yakın cihaz filtresi (ekip/komşu modem dışlandıktan sonra)
+  serial_port: "/dev/ttyUSB0"
+  baudrate: 115200

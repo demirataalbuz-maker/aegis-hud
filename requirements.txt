@@ -1,10 +1,8 @@
-# Simülatör + Tkinter Tek Göz HUD için HİÇBİR ek paket gerekmez (Python 3 standart kütüphanesi yeterlidir).
-# Gerçek donanım (HLK-LD2450, RTL-SDR, BNO085) ve webcam overlay (OpenCV) için isteğe bağlı paketler:
-
-numpy>=1.26.0
-PyYAML>=6.0
-pyserial>=3.5
-opencv-python>=4.9.0
-pyrtlsdr>=0.3.0
-# Raspberry Pi BNO085 (I2C) için:
-# adafruit-circuitpython-bno08x>=1.2.5
+# Canlı AegisSAR Saha Paneli, DSP (NLMS, Butterworth, STA/LTA, Isı Haritası), WAV Kayıt/Oynatma
+# ve tüm birim testleri Python 3 standart kütüphanesiyle SIFIR EK PAKETLE çalışır!
+#
+# Gerçek donanım entegrasyonu (Raspberry Pi 5 / Saha PC) için isteğe bağlı sürücü paketleri:
+# sounddevice>=0.4.6             # 4+1 kanal USB ses arayüzünden gerçek zamanlı ses/jeofon okuma
+# pyserial>=3.5                  # ESP32 pasif 2.4 GHz tarayıcı seri port bağlantısı
+# smbus2>=0.4.3                  # Raspberry Pi I2C üzerinden SCD40 (CO2) ve MLX90640 (Termal)
+# PyYAML>=6.0                    # İsteğe bağlı YAML okuyucu

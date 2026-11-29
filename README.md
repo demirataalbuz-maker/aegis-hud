@@ -1,117 +1,141 @@
-# AegisHUD — Duvar Arkası Algılama & Tek Göz HUD Prototipi
+# AegisSAR — Enkaz Altı Canlı Tespit & Kurtarma Sistemi
 
-**AegisHUD**, sabit konumlandırılmış **24 GHz mmWave radar (`HLK-LD2450`)**, pasif **RF verici tarayıcısı (`RTL-SDR`)** ve **kablolu tek göz HUD** ekranını bir araya getiren açık kaynaklı mühendislik prototipidir.
+**AegisSAR**, deprem sonrası çökmüş betonarme binaların altında kalan insanları **hayatta oldukları kritik ilk saatlerde** tespit etmek için tasarlanmış, **%100 yasal (sıfır RF yayını)**, **3 katmanlı çoklu sensör** arama-kurtarma sistemidir.
 
-Proje **Wi-Fi / Bluetooth kullanmaz** (sensör–işlemci–ekran arası tamamen kabloludur) ve hem **sıfır kurulumlu Web HUD + PC Kamera simülatörü**, hem de gerçek `HLK-LD2450` verisini **kaydetme / tekrar oynatma (`--record` / `--replay`)** altyapısı içerir.
-
-> **Teknik İnceleme Cevabı ve Revize Donanım Çözümleri:** Sabit sensör kutusu vs. el tipi `2.8"` IPS tarayıcı, çift radar (`LD2450 + LD2410C`) statik varlık tutma + girişim notları, pasif 2.4 GHz `ESP32` tarayıcı ve optik/yasal düzeltmelerin tamamı [COZUM_TASARIMI.md](COZUM_TASARIMI.md) dosyasında belgelenmiştir.
+Eski "kask + 24 GHz radar" yaklaşımı, 24 GHz dalgaların kalın betonarme ve inşaat demirini delemediği gerekçesiyle tamamen terk edilmiştir. AegisSAR, doğrudan **gerçek deprem enkazının fiziğine** (ses/titreşim iletimi + yaşam üçgeni boşlukları + pasif cihaz izleri) dayanır.
 
 ---
 
-## Kritik Mimari Karar: Radar Neden Kaskta Değil, Sabit Durmalı?
+## Sistem Mimarisi (3 Bağımsız Algılama Katmanı)
 
-`HLK-LD2450` sabit montaj (arka plan çıkarımı) için üretilmiş bir radardır. Kafaya takılıp yüründüğünde duvar dahil her yüzey radara "hareketli hedef" gibi görünür; IMU yalnızca dönüşü (yaw/pitch) ölçer, ötelemeyi (adım/kayma) düzeltemez.
-
-Bu nedenle AegisHUD'da varsayılan ve önerilen mimari **`mount_mode: stationary`** modudur:
-* **Radar (`HLK-LD2450`):** Duvar önüne / tripoda **sabit** yerleştirilir ve işlem birimine **kabloyla** bağlanır.
-* **Kask / Gözlük (`BNO085` Game Rotation Vector + Tek Göz HUD):** Kafa yönünü okuyarak sabit radarın bulduğu dünya koordinatlarını gözündeki HUD'a doğru açıyla izdüşürür.
-* *(Alternatif `head_stop_and_scan` modu kodda mevcuttur; yalnızca tam hareketsiz durup tarama deneyleri içindir.)*
+Tek bir sensör tüm kazazedeleri bulamaz: bilinci açık kazazede vurabilir ama baygın kazazede hiç ses çıkaramaz. AegisSAR bu yüzden üç tamamlayıcı katmanı tek bir **Saha Kontrol İstasyonunda** birleştirir:
 
 ```mermaid
 flowchart LR
-    subgraph FIXED["Sabit Sensör Ünitesi (Tripod / Duvar Önü)"]
-        R1["HLK-LD2450 (24 GHz Radar — Sabit Dünya Çerçevesi)"]
-        R2["RTL-SDR Blog V3 (Pasif RF, Sabit Kazanç, Yönsüz)"]
+    subgraph L1["Katman 1: 4+1 Sismik/Akustik Dizi (Bilinçli Kazazede)"]
+        G["4x Jeofon (SM-24 / GD-4.5 — Enkazın 4 Köşesi)"]
+        REF["1x Hava Referans Mikrofonu (Dış Gürültü)"]
     end
 
-    subgraph CORE["İşleme Birimi (PC / Raspberry Pi 5 — Kablolu)"]
-        TRK["2B Kalman Takibi + Kayıt/Oynatma (JSONL)"]
-        FUS["Sensör Füzyonu (Radar + RF + IMU)"]
-        HUD["HUD Çizici (Tam Siyah Arka Plan)"]
+    subgraph L2["Katman 2: Yaşam Üçgeni Boşluk Probu (Baygın Kazazede)"]
+        CO2["SCD40 CO2 Sensörü (Nefes Artışı)"]
+        TH["MLX90640 32x24 Termal (İnsan vs. Yangın Ayrımı)"]
+        CAM["Esnek Endoskop Kamera + Mikrofon"]
     end
 
-    subgraph HEAD["Tek Göz HUD (Kablolu)"]
-        IMU["BNO085 IMU (Game Rotation Vector — Manyetometresiz)"]
-        OPT["OLED / Micro OLED + Kolimasyon Lensi + 45° Beam Splitter"]
+    subgraph L3["Katman 3: Ek Destek (Pasif RF — Sıfır Yayın)"]
+        ESP["ESP32 Pasif 2.4 GHz (Wi-Fi Probe / BLE)"]
     end
 
-    R1 --> TRK
-    TRK --> FUS
-    R2 --> FUS
-    IMU --> FUS
-    FUS --> HUD
-    HUD --> OPT
+    subgraph CORE["Saha İstasyonu (PC / Raspberry Pi 5 — Kablolu)"]
+        DSP["Butterworth + NLMS Gürültü İptali + STA/LTA Ritmik Vuruş"]
+        LOC["2B Öncelik Sektörü Haritası (Enerji + Varış Sırası)"]
+        FUS["Şeffaf Kurtarma Öncelik Motoru (0-100 + Tehlike Uyarıları)"]
+    end
+
+    subgraph UI["Operatör Arayüzü"]
+        DASH["Canlı Saha Kontrol Paneli + Temiz Kulaklık Sesi + WAV Kayıt"]
+    end
+
+    G --> DSP
+    REF --> DSP
+    DSP --> LOC
+    LOC --> FUS
+    CO2 --> FUS
+    TH --> FUS
+    CAM --> DASH
+    ESP --> FUS
+    FUS --> DASH
 ```
 
 ---
 
-## Fiziksel Sınırlar ve Dürüst Kapsam
+## Her Katman Ne Yapar ve Fiziksel Sınırları Nelerdir?
 
-### 1. v1 Gerçekçi Yetenekler ve Bilinen Kısıtlar
+### 1. Katman 1 — 4+1 Kanallı Sismik & Akustik Dizi *(Ana Omurga)*
+* **Neden beton enkazda çalışır?** Beton ve inşaat demiri radyo dalgalarını keser, ama mekanik vurma ve ses titreşimlerini metrelerce güçlü şekilde iletir.
+* **Adaptif Gürültü İptali (`dsp/nlms.py`):** 5. kanal (havaya dönük referans mikrofonu) enkaz üstündeki jeneratör, rüzgâr ve kurtarma ekibi konuşmalarını yakalar; **NLMS** algoritması bu dış gürültüyü 4 jeofondan uyarlamalı olarak çıkarır.
+* **Ritmik Vuruş Sınıflandırıcı (`dsp/knock_detector.py`):** Sismolojik **STA/LTA** darbe dedektörü + ölü süre (*refractory period*) kullanarak, enkaz oturmasından gelen tekil çıtırtıları (`TEKIL CITIRTI`) kazazedenin yaptığı ardışık ritmik vuruşlardan (`RITMIK INSAN VURUSU`, 3+ vuruş) ayırır.
+* **Dürüst Konumlandırma (`dsp/sector_locator.py`):** Kırık betonarme molozda ses hızı her yerde aynı değildir (betonda ~3.500 m/s, hava boşluğunda 343 m/s). Bu yüzden sahte "±5 cm tam nokta" iddia edilmez; darbe enerjisi + varış sırası birleştirilerek **Öncelikli Kazı Sektörü** ve dürüst **±0.85–2.2 m belirsizlik yarıçapı** verilir.
+* **Kablolu Senkronizasyon:** 4 jeofon + 1 referans mikrofon tek eşzamanlı 5 kanallı ADC/ses arayüzüne kabloyla bağlanır; zaman senkronizasyonu ek donanım olmadan garanti edilir.
 
-| Bileşen | Gerçekte Yapabildiği | Bilinen Fiziksel / Donanımsal Sınır |
-| :--- | :--- | :--- |
-| **`HLK-LD2450` (24 GHz)** | Sabit durduğunda karanlık, duman, plastik, ahşap kapı ve tek kat alçıpan arkasında **hareketli 1–3 insanın X/Y konum ve hızı** | **Nefes/nabız ölçmez.** Tamamen kıpırdamadan duran kişiyi zamanla kaybedebilir. Kalın beton, betonarme ve çelik kapıyı **delmez**. |
-| **`RTL-SDR V3` (Pasif RF)** | Sabit kazanç + FFT tepe (`max`) taramasıyla ~24 MHz–1.7 GHz bandında **yakında aktif verici var** uyarısı | Standart çubuk anten **yön vermez** (`YÖNSÜZ`). 2.4 GHz Wi-Fi/Bluetooth'u **görmez**. 433 MHz'te araç/kapı kumandalarından yanlış alarm gelebilir. Kapalı/pilsiz devreleri algılamaz. |
-| **Kalman Filtresi (`min_hits=3`)** | Sensör gürültüsünü yumuşatır ve tek karelik rastgele parazitleri eler | Gerçek dünyada hedefle birlikte hareket eden **kalıcı ayna (multipath) yansımalarını** tek başına eleyemez. |
-| **Tek Göz HUD Optiği** | Siyah (`#000000`) pikseller yarı saydam aynada şeffaf görünür | Göz 3–5 cm mesafeye odaklanamadığı için araya **kolimasyon / büyüteç lensi şarttır**. IPS ekran arka ışığı siyahta hafif gri parlama yapar; net şeffaflık için **OLED / Micro OLED** tercih edilmelidir. |
-| **Kablolu Bağlantı (Wi-Fi Yok)** | Wi-Fi/Bluetooth kullanmadığı için 2.4/5.8 GHz kablosuz bağlantı kopması yaşamaz | Bu bir "elektronik harp anti-jam koruması" değildir; 24 GHz radar yayını aktif olduğu için tespit edilebilir ve 24 GHz'e özel bir karıştırıcıya karşı ek koruması yoktur. |
+### 2. Katman 2 — Yaşam Üçgeni Boşluk Probu *(Baygın Kazazedeler İçin)*
+* **Neden şart?** Bilinci kapalı kazazede taş vuramaz; jeofonlar tamamen sessiz kalır.
+* **`SCD40` CO₂ Sensörü (`sensors/void_probe.py`):** Gerçek Sensirion **CRC-8** doğrulamalı I2C çözücü içerir. Kapalı enkaz boşluğunda nefes veren insan CO₂ seviyesini dış hava (~420 ppm) üstüne hızla çıkarır.
+* **`MLX90640` 32×24 Termal + Yangın Koruması:** Giysili/tozlu insan yüzey sıcaklığı (**30–39.5°C**) bağlı piksel kümelerini tespit eder. **Kritik güvenlik kuralı:** Boşlukta `>= 43°C` sıcak kaynak (yangın/sıcak boru) varsa sistem bunu insanla karıştırmaz, CO₂ artışını insan kanıtı saymaz ve **`TEHLIKE (YANGIN/ISI)`** uyarısı verir.
+* **Fiziksel sınır:** Katı betonun arkasını göremez; enkazdaki mevcut çatlak ve boşluklardan esnek çubukla uzatılmak üzere tasarlanmıştır.
 
-### 2. v1 (`HLK-LD2450` — 24 GHz) Engel Performansı *(Ölçülmemiş Teorik Tahmin)*
-
-> Aşağıdaki değerler literatür ve 24 GHz RF zayıflamasına dayanan **ön tahminlerdir**, henüz saha ölçümü değildir. Gerçek donanım geldiğinde `--record` ile veri kaydedip aşağıdaki **Saha Ölçüm Günlüğü** doldurulacaktır.
-
-| Engel Tipi | Teorik Beklenti *(Tahmin)* | Beklenen Menzil *(Tahmin)* | Gerçek Ölçüm Sonucu |
-| :--- | :---: | :---: | :---: |
-| Karanlık / Duman / Plastik / Cam | %85 – 95 | 5 – 6 m | *Henüz ölçülmedi* |
-| Ahşap oda kapısı / Tek kat alçıpan | %65 – 80 | 3 – 4.5 m | *Henüz ölçülmedi* |
-| Metal profilli alçıpan / İnce tuğla | %20 – 40 | 1 – 2 m | *Henüz ölçülmedi* |
-| Kalın beton duvar / Deprem enkazı / Çelik kapı | **%0** | **0 m** | *24 GHz fiziksel olarak geçmez* |
-
-### 3. v2 (İleri Ar-Ge) Neden Hobi Bütçesi ve Yasal Açıdan Ayrı Bir Aşamadır?
-* **Kalın Beton / Enkaz Radarı:** 1–3 GHz aralığında **GPS (1575 MHz)** ve **GSM/LTE** bantları yer alır. Bu aralıkta lisanssız aktif RF yayını yapmak **yasaktır**; bu tür taramalar yalnızca yasal izinli laboratuvar/ekranlı ortam veya yasal ISM/UWB regülasyon maskeleri içinde yapılabilir. Ayrıca `PlutoSDR`'nin anlık bant genişliği sınırlı (~20–56 MHz) olduğundan geniş taramalar yavaştır ve 2 antenle yön değil yalnızca mesafe/mikro-Doppler alınır.
-* **Kapalı Elektronik Devre (NLJD):** Gerçek NLJD için birkaç mW'lık SDR değil, watt seviyesine yakın çok temiz (harmonik sızıntısız) verici ve keskin RF filtreler gerekir; menzili ~0.5–1.5 m civarıdır ve kasktan uzaktan değil, elde gezdirilen yakın alan probu olarak kullanılır.
+### 3. Katman 3 — Pasif 2.4 GHz Telefon İzi *(Destek Kanıtı)*
+* `ESP32` pasif dinleme (`sensors/passive_phone.py`): **Hiç sinyal yaymaz** (IMSI catcher değildir, %100 yasaldır). Kurtarma ekibinin telefonları taban (baseline) olarak dışlanır; yalnızca çok yakın (`> -55 dBm`) yeni aktif Wi-Fi/BLE sinyalleri ek kanıt olarak gösterilir.
+* **Fiziksel sınır:** Kapalı/pilsiz telefonu görmez, MAC rastgeleleştirmesi yüzünden kesin kişi sayısı ve standart antenle yön vermez.
 
 ---
 
 ## Hemen Çalıştır (Sıfır Kurulum!)
 
+Python 3 standart kütüphanesiyle **hiçbir paket kurmadan** canlı saha simülatörünü, DSP motorunu ve WAV kayıt/oynatma altyapısını hemen çalıştırabilirsin:
+
 ```bash
 git clone https://github.com/demirataalbuz-maker/aegis-hud.git
 cd aegis-hud
 
-# 1. Canlı Web HUD + PC Kamera AR + Kuşbakışı Radar + RF Spektrum Simülatörü
+# 1. Canlı 4 panelli AegisSAR Saha Kontrol Paneli (http://127.0.0.1:8765)
 python3 main.py
 
-# 2. Tam siyah (prizma / kolimasyon lensi uyumlu) Tek Göz HUD modu
-python3 main.py --view hud
+# 2. Pencere açmadan uçtan uca DSP + Boşluk Probu + Pasif RF doğrulaması
+python3 main.py --headless-test
 
-# 3. Gerçek HLK-LD2450 ile PC'de sabit duvar testi + veriyi diske kaydetme
-python3 main.py --mode radar_only --serial-port /dev/cu.usbserial-0001 --record logs/kapi_testi.jsonl
+# 3. 5 kanallı gerçek/simüle sismik oturumu standart .wav olarak kaydet ve tekrar oynat
+python3 main.py --record-wav logs/enkaz_test.wav
+python3 main.py --replay-wav logs/enkaz_test.wav
 
-# 4. Kaydedilmiş gerçek kapı/duvar verisini simülatör yerine tekrar oynatma (Replay)
-python3 main.py --replay logs/kapi_testi.jsonl
-
-# 5. Birim & entegrasyon testleri (15 test — simülatör ve protokol doğrulaması)
+# 4. Birim & entegrasyon testleri (10 kapsamlı test)
 python3 -m unittest discover -s tests -v
 ```
 
-### Canlı Arayüz Kontrolleri
-* `[V]` PC Kamerası Aç/Kapat *(canlı kameranın üstüne şeffaf HUD bindirme)*
-* `[A]` / `[D]` ve `[W]` / `[S]` Kafa yönünü çevir / eğ (`[R]` ortala)
-* `[M]` Çift Panel Debug ↔ Tam Siyah Tek Göz HUD
-* `[E]` Aktif RF vericisini aç/kapat | `[N]` v2 NLJD (`2f0`/`3f0`) simülasyonu | `[J]` 2.4 GHz parazit testi
-* `[G]` Tek karelik parazit ekle | `[C]` RF taban gürültüsünü kalibre et
+### Canlı Panel Senaryo Kontrolleri
+* `[1]` S2 yakınından **3'lü ritmik insan vuruşu** *(tık-tık-tık)* gönder
+* `[2]` **Tekil enkaz oturma çıtırtısı** gönder *(yanlış alarm eleme testi)*
+* `[3]` Dış ortam **jeneratör/iş makinesi gürültüsünü** aç/kapat
+* `[4]` Boşluk probunu **baygın kazazede boşluğuna** uzat *(CO₂ yükselmesi + 35°C termal)*
+* `[5]` Boşluk probunu **yangın / sıcak boru noktasına** uzat *(>43°C tehlike ayrımı testi)*
+* `[6]` Boşluk probunu dış havaya çıkar | `[7]` Enkaz altı telefon sinyali | `[8]` **NLMS** aç/kapat | `[C]` Kalibre et
 
 ---
 
-## İlk Fiziksel Doğrulama Planı (Önerilen Başlangıç)
-1. Yalnızca **`HLK-LD2450`** + **`CP2102` USB-TTL** + 4 pin kablo ile başla (`5V→5V`, `GND→GND`, `TX→RX`, `RX→TX`).
-2. Radarı ahşap kapı veya alçıpan önünde **tripod/masaya sabitle**.
-3. `python3 main.py --mode radar_only --record logs/kapi_testi.jsonl` ile 1–4 metre arası gerçek yürüyüş ve sabit durma verisi kaydet.
-4. Kaydı `--replay` ile oynatıp gerçek konum hatasını ve hayalet yansıma oranını ölçerek yukarıdaki tabloyu gerçek verilerle güncelle.
+## Klasör Yapısı
+
+```text
+├── config.yaml                 # Jeofon koordinatları, DSP kesim frekansları ve eşikler
+├── main.py                     # Ana çalıştırıcı (sim, hardware, --record-wav, --replay-wav)
+├── DONANIM_LISTESI.md          # Aşamalı gerçek Türkiye malzeme listesi ve ADC/kablolama notları
+├── dsp/
+│   ├── filters.py              # 2+2 kaskad Butterworth biquad bant geçiren süzgeç
+│   ├── nlms.py                 # Hava referans mikrofonlu NLMS adaptif gürültü iptali
+│   ├── knock_detector.py       # STA/LTA darbe dedektörü + ritmik insan vuruşu sınıflandırıcı
+│   └── sector_locator.py       # Heterojen moloz için enerji + varış sırası 2B ısı haritası
+├── sensors/
+│   ├── seismic.py              # 4+1 kanal sismik simülatör, 5-kanal WAV kayıt/oynatma & sounddevice
+│   ├── void_probe.py           # SCD40 (CRC-8) CO2 + MLX90640 32x24 termal insan/yangın analizi
+│   └── passive_phone.py        # ESP32 pasif 2.4 GHz (ekip telefonu taban elemeli) tarayıcı
+├── core/
+│   ├── config_loader.py        # Sıfır bağımlılıklı YAML okuyucu
+│   └── rescue_fusion.py        # Şeffaf 0-100 kurtarma öncelik skoru & yangın güvenlik mantığı
+├── ui/
+│   └── sar_web_ui.py           # 4 panelli HTML5 Canvas canlı saha kontrol arayüzü
+└── tests/
+    └── test_aegis_sar.py       # Butterworth, NLMS >12 dB, STA/LTA, CRC-8, Termal & WAV testleri
+```
+
+---
+
+## İlk Gerçek Saha Doğrulama Planı (Beton / Moloz Testi)
+Simülatör yalnızca algoritmanın doğru kodlandığını kanıtlar; gerçek kurtarma performansı fiziksel testle doğrulanmalıdır:
+1. 4 adet jeofon (veya başlangıç masası testi için 4 kontak piezo + ön amfi) + 1 hava referans mikrofonunu beton zemin veya bahçe moloz/duvar düzeninde 3×3 m kareye yerleştir.
+2. Yanında yüksek sesli gürültü (hoparlörden jeneratör/konuşma sesi) açarken 3–5 m öteden beton/boruya hafifçe 3 kez tıklat ve `--record-wav logs/beton_test1.wav` ile kaydet.
+3. Aynı kaydı NLMS açık/kapalı `--replay-wav` ile analiz ederek gerçek gürültü azaltma (dB), doğru sektör oranı ve yanlış alarm sayısını raporla.
 
 ---
 
 ## Yasal & Güvenlik Notu
-Tüm donanım testleri yalnızca **lisanssız ISM bantlarında** yasal güç sınırları içinde (ör. sertifikalı 24 GHz modüller) veya **tamamen pasif alım** (`RTL-SDR`) modunda yapılmalıdır. Lisanslı frekanslarda (GPS/GSM/LTE vb.) izinsiz RF yayını yapmak yasaktır.
+AegisSAR'ın tüm katmanları **tamamen pasiftir (sıfır RF yayını)**; hiçbir frekans lisansı veya BTK izni gerektirmez. Sistem kurtarma operatörüne **karar destek** sağlar; kazı ve tahliye kararları her zaman saha ekibinin görsel/işitsel doğrulamasıyla verilmelidir.
