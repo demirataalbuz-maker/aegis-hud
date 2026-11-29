@@ -4,6 +4,8 @@
 
 Proje **Wi-Fi / Bluetooth kullanmaz** (sensör–işlemci–ekran arası tamamen kabloludur) ve hem **sıfır kurulumlu Web HUD + PC Kamera simülatörü**, hem de gerçek `HLK-LD2450` verisini **kaydetme / tekrar oynatma (`--record` / `--replay`)** altyapısı içerir.
 
+> **Teknik İnceleme Cevabı ve Revize Donanım Çözümleri:** Sabit sensör kutusu vs. el tipi `2.8"` IPS tarayıcı, çift radar (`LD2450 + LD2410C`) statik varlık tutma + girişim notları, pasif 2.4 GHz `ESP32` tarayıcı ve optik/yasal düzeltmelerin tamamı [COZUM_TASARIMI.md](COZUM_TASARIMI.md) dosyasında belgelenmiştir.
+
 ---
 
 ## Kritik Mimari Karar: Radar Neden Kaskta Değil, Sabit Durmalı?
@@ -90,7 +92,7 @@ python3 main.py --mode radar_only --serial-port /dev/cu.usbserial-0001 --record 
 # 4. Kaydedilmiş gerçek kapı/duvar verisini simülatör yerine tekrar oynatma (Replay)
 python3 main.py --replay logs/kapi_testi.jsonl
 
-# 5. Birim & entegrasyon testleri (12 test — simülatör ve protokol doğrulaması)
+# 5. Birim & entegrasyon testleri (15 test — simülatör ve protokol doğrulaması)
 python3 -m unittest discover -s tests -v
 ```
 

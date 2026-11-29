@@ -95,6 +95,7 @@ class _KalmanTrack:
         self.hits = 1
         self.misses = 0
         self.breathing_bpm = breathing_bpm
+        self.held_by_presence = False
 
     def predict(self, dt: float) -> None:
         safe_dt = max(0.005, dt)
@@ -117,6 +118,14 @@ class _KalmanTrack:
         self.state = _mat_mul(F, self.state)
         self.P = _mat_add(_mat_mul(_mat_mul(F, self.P), _mat_T(F)), Q)
         self.misses += 1
+        self.held_by_presence = False
+
+    def hold_stationary_presence(self) -> None:
+        """LD2450 duran kişiyi kaçırdığında yardımcı statik sensör (LD2410C) doğruluyorsa izi tut."""
+        self.state[2][0] *= 0.25
+        self.state[3][0] *= 0.25
+        self.misses = max(0, self.misses - 1)
+        self.held_by_presence = True
 
     def update(self, mx: float, my: float, mz: float, breathing_bpm: Optional[float]) -> None:
         z_vec: Matrix = [[mx], [my]]
@@ -136,6 +145,7 @@ class _KalmanTrack:
             self.breathing_bpm = breathing_bpm
         self.hits += 1
         self.misses = 0
+        self.held_by_presence = False
 
     @property
     def pos(self) -> Tuple[float, float]:
@@ -145,7 +155,9 @@ class _KalmanTrack:
         x, y = self.state[0][0], self.state[1][0]
         vx, vy = self.state[2][0], self.state[3][0]
         speed = math.hypot(vx, vy)
-        if speed >= 0.16:
+        if self.held_by_presence:
+            label = "SABIT VARLIK (LD2410)"
+        elif speed >= 0.16:
             label = f"HAREKETLI ({speed:.1f} m/s)"
         elif self.breathing_bpm is not None:
             label = f"NEFES {int(round(self.breathing_bpm))}/dk"
@@ -192,6 +204,8 @@ class MultiTargetTracker:
         dt: float,
         world_measurements: List[Tuple[float, float, float, Optional[float]]],
         allow_new_tracks: bool = True,
+        static_presence_range_m: Optional[float] = None,
+        presence_range_tolerance_m: float = 0.55,
     ) -> List[TrackedTarget]:
         for trk in self._tracks:
             trk.predict(dt)
@@ -215,6 +229,17 @@ class MultiTargetTracker:
             self._tracks[ti].update(mx, my, mz, bpm)
             matched_tracks.add(ti)
             matched_meas.add(mi)
+
+        # LD2450 duran kişiyi geçici olarak kaçırdıysa ama yardımcı LD2410C aynı mesafede
+        # statik varlık doğruluyorsa onaylı izi son konumda tut (yeni X-Y uydurmadan)
+        if static_presence_range_m is not None:
+            for ti, trk in enumerate(self._tracks):
+                if ti in matched_tracks or trk.hits < self.min_hits:
+                    continue
+                tx, ty = trk.pos
+                trk_range = math.hypot(tx, ty)
+                if abs(trk_range - static_presence_range_m) <= presence_range_tolerance_m:
+                    trk.hold_stationary_presence()
 
         # Eşleşmeyen ölçümlerden (kafa sabitken) aday iz başlat
         if allow_new_tracks:

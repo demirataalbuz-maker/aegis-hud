@@ -17,6 +17,7 @@ from core.fusion import SensorFusionEngine
 from core.tracker import MultiTargetTracker
 from sensors.base import IMUState
 from sensors.imu_bno085 import MockIMUSensor, shortest_angle_diff_deg
+from sensors.radar_ld2410 import build_ld2410_normal_frame, parse_ld2410_normal_frame
 from sensors.radar_ld2450 import (
     MockRadarSensor,
     build_ld2450_frame,
@@ -25,6 +26,7 @@ from sensors.radar_ld2450 import (
     parse_ld2450_frame,
 )
 from sensors.radar_replay import RecordingRadarWrapper, ReplayRadarSensor
+from sensors.rf_esp32_passive import Passive24GHzFilter, Passive24GHzPacket, parse_esp32_json_line
 from sensors.rf_rtlsdr import MockRFScanner, downsample_spectrum_peak
 
 
@@ -194,6 +196,60 @@ class TestFusionAndReplay(unittest.TestCase):
         html = render_web_hud_html("hud")
         self.assertIn("hudCanvas", html)
         self.assertIn("camVideo", html)
+
+
+class TestDualRadarAndPassive24GHz(unittest.TestCase):
+    def test_ld2410_frame_build_and_parse(self) -> None:
+        frame = build_ld2410_normal_frame(
+            target_state=2,
+            moving_cm=0,
+            moving_energy=0,
+            stationary_cm=285,
+            stationary_energy=76,
+            detection_cm=285,
+        )
+        self.assertEqual(len(frame), 23)
+        reading = parse_ld2410_normal_frame(frame)
+        self.assertTrue(reading.has_stationary_presence)
+        self.assertAlmostEqual(reading.stationary_distance_m, 2.85, places=2)
+        self.assertEqual(reading.stationary_energy, 76)
+
+    def test_tracker_holds_stationary_person_with_ld2410_presence(self) -> None:
+        tracker = MultiTargetTracker(min_hits=3, max_misses=2)
+        # 3 karede LD2450 ile kişiyi onayla (~3.0m)
+        for _ in range(3):
+            tracker.step(0.033, [(0.0, 3.0, 0.0, None)])
+
+        # Kişi tamamen durdu -> LD2450 6 kare boyunca boş dönüyor ama LD2410C 3.05m'de statik varlık görüyor
+        tracks = []
+        for _ in range(6):
+            tracks = tracker.step(0.033, [], static_presence_range_m=3.05)
+        self.assertEqual(len(tracks), 1)
+        self.assertEqual(tracks[0].state_label, "SABIT VARLIK (LD2410)")
+
+        # LD2410C de boş döndüğünde iz normal şekilde silinmeli
+        for _ in range(4):
+            tracks = tracker.step(0.033, [], static_presence_range_m=None)
+        self.assertEqual(len(tracks), 0)
+
+    def test_esp32_passive_24ghz_filters_ambient_routers(self) -> None:
+        pkt_neighbor = parse_esp32_json_line('{"mac":"AA:BB:CC:00:00:01","proto":"WIFI","ch":6,"rssi":-45}')
+        pkt_far = parse_esp32_json_line('{"mac":"AA:BB:CC:00:00:02","proto":"BLE","ch":37,"rssi":-78}')
+        pkt_close = parse_esp32_json_line('{"mac":"AA:BB:CC:00:00:03","proto":"BLE","ch":38,"rssi":-49}')
+        assert pkt_neighbor and pkt_far and pkt_close
+
+        flt = Passive24GHzFilter(rssi_threshold_dbm=-55.0)
+        flt.calibrate_ambient([pkt_neighbor])
+
+        # Sadece komşu modem + uzak cihaz varken alarm vermemeli
+        clean = flt.evaluate([pkt_neighbor, pkt_far])
+        self.assertFalse(clean.detected)
+
+        # Yakında (-49 dBm) yeni bir 2.4 GHz BLE cihazı belirince yönsüz uyarı vermeli
+        alert = flt.evaluate([pkt_neighbor, pkt_far, pkt_close])
+        self.assertTrue(alert.detected)
+        self.assertEqual(alert.new_close_devices, 1)
+        self.assertIn("YONSUZ", alert.source_label)
 
 
 if __name__ == "__main__":
